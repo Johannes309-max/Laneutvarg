@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Utlån Vargheim — Oppdatert</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body { 
+      font-family: 'Roboto', sans-serif; 
+      background: #f4f6f9; 
+      color: #333; 
+    }
+    .navbar-brand { font-weight: 700; }
+    .card { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .item-card { transition: transform 0.2s; }
+    .item-card:hover { transform: translateY(-5px); }
+    .overdue { background-color: #fff2f2; border-left: 4px solid #f44336; }
+    .search-bar { margin-bottom: 20px; }
+    .tab-content { margin-top: 20px; }
+    .list-group-item { cursor: default; }
+    .modal-body input, .modal-body select { margin-bottom: 10px; }
+    .history-list { max-height: 300px; overflow-y: auto; }
+    .small-muted { font-size: 0.85rem; color: #666; }
+    .phone-badge { font-size: 0.85rem; margin-left: 6px; }
+    .location-badge { font-size: 0.85rem; color: #555; margin-left: 8px; }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg navbar-light bg-light mb-4">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="#">Utlån Vargheim</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="navbarNav">
+        <ul class="navbar-nav ms-auto">
+          <li class="nav-item"><a class="nav-link" href="#" data-bs-toggle="modal" data-bs-target="#addItemModal">Legg til ny gjenstand</a></li>
+          <li class="nav-item"><a class="nav-link" href="#" data-bs-toggle="modal" data-bs-target="#manageBorrowersModal">Låntakere</a></li>
+          <li class="nav-item"><a class="nav-link" href="#" onclick="exportData()">Eksporter data</a></li>
+          <li class="nav-item"><a class="nav-link" href="#" onclick="importData()">Importer data</a></li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container">
+    <div class="search-bar row">
+      <div class="col-md-6">
+        <input id="searchInput" class="form-control" placeholder="Søk etter navn, kategori eller plassering..." oninput="render()">
+      </div>
+      <div class="col-md-3">
+        <select id="categoryFilter" class="form-select" onchange="render()">
+          <option value="">Alle kategorier</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <select id="sortFilter" class="form-select" onchange="render()">
+          <option value="loanedFirst">Vis utlånte først</option>
+          <option value="name">Sorter etter navn (A-Å)</option>
+          <option value="popular">Sorter etter popularitet</option>
+          <option value="loanDate">Sorter etter utlånsdato (nyest)</option>
+        </select>
+      </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3" id="viewTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="grid-tab" data-bs-toggle="tab" data-bs-target="#grid-view" type="button" role="tab">Hjem</button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="list-tab" data-bs-toggle="tab" data-bs-target="#list-view" type="button" role="tab">Liste-visning</button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="popular-tab" data-bs-toggle="tab" data-bs-target="#popular-view" type="button" role="tab">Mest populære</button>
+      </li>
+    </ul>
+
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="grid-view" role="tabpanel">
+        <div id="itemsGrid" class="row row-cols-1 row-cols-md-3 g-4"></div>
+      </div>
+      <div class="tab-pane fade" id="list-view" role="tabpanel">
+        <div id="itemsList" class="list-group"></div>
+      </div>
+      <div class="tab-pane fade" id="popular-view" role="tabpanel">
+        <div id="popularList" class="list-group"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared datalist for borrower suggestions -->
+  <datalist id="borrowerSuggestions"></datalist>
+
+  <!-- Add Item Modal -->
+  <div class="modal fade" id="addItemModal" tabindex="-1" aria-labelledby="addItemModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="addItemModalLabel">Legg til ny gjenstand</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input id="itemName" class="form-control" placeholder="Navn på gjenstand">
+          <select id="itemCat" class="form-select mt-2">
+            <option value="">Velg kategori</option>
+            <option value="DVD">DVD</option>
+            <option value="Bok">Bok</option>
+            <option value="Sykkel">Sykkel</option>
+            <option value="Verktøy">Verktøy</option>
+            <option value="Elektronikk">Elektronikk</option>
+            <option value="Annet">Annet</option>
+          </select>
+          <input id="customCat" class="form-control mt-2" placeholder="Egendefinert kategori (hvis ikke i listen)">
+          <input id="itemLocation" class="form-control mt-2" placeholder="Plassering (f.eks. Bod, Stue, Garasje)">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+          <button type="button" class="btn btn-primary" onclick="addItem()" data-bs-dismiss="modal">Legg til</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Item Modal -->
+  <div class="modal fade" id="editItemModal" tabindex="-1" aria-labelledby="editItemModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="editItemModalLabel">Rediger gjenstand</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input id="editItemName" class="form-control" placeholder="Navn på gjenstand">
+          <select id="editItemCat" class="form-select mt-2">
+            <option value="">Velg kategori</option>
+            <option value="DVD">DVD</option>
+            <option value="Bok">Bok</option>
+            <option value="Sykkel">Sykkel</option>
+            <option value="Verktøy">Verktøy</option>
+            <option value="Elektronikk">Elektronikk</option>
+            <option value="Annet">Annet</option>
+          </select>
+          <input id="editCustomCat" class="form-control mt-2" placeholder="Egendefinert kategori">
+          <input id="editItemLocation" class="form-control mt-2" placeholder="Plassering (f.eks. Bod, Stue, Garasje)">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+          <button type="button" class="btn btn-primary" onclick="saveEditItem()" data-bs-dismiss="modal">Lagre</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Borrowers Modal -->
+  <div class="modal fade" id="manageBorrowersModal" tabindex="-1" aria-labelledby="manageBorrowersLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="manageBorrowersLabel">Administrer låntakere</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3 row">
+            <div class="col-md-6"><input id="newBorrowerName" class="form-control" placeholder="Navn"></div>
+            <div class="col-md-4"><input id="newBorrowerPhone" class="form-control" placeholder="Mobilnummer"></div>
+            <div class="col-md-2"><button class="btn btn-primary w-100" onclick="addBorrowerFromModal()">Legg til</button></div>
+          </div>
+          <ul id="borrowersList" class="list-group"></ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Lukk</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div class="modal fade" id="historyModal" tabindex="-1" aria-labelledby="historyModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="historyModalLabel">Lånehistorikk</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <ul id="historyList" class="list-group history-list"></ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Lukk</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal (used for items and borrowers, same style) -->
+  <div class="modal fade" id="confirmDeleteModal" tabindex="-1" aria-labelledby="confirmDeleteLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="confirmDeleteLabel">Bekreft sletting</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p id="confirmDeleteText">Er du sikker på at du vil slette dette?</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+          <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Slett</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Return Modal -->
+  <div class="modal fade" id="confirmReturnModal" tabindex="-1" aria-labelledby="confirmReturnLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="confirmReturnLabel">Bekreft retur</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p id="confirmReturnText">Vil du markere denne gjenstanden som returnert?</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Avbryt</button>
+          <button type="button" class="btn btn-primary" id="confirmReturnBtn">Fortsett</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  let items = [];
+  let borrowers = []; // {name, phone}
+  let currentEditIndex = -1;
+  let currentHistoryIndex = -1;
+  let deleteCandidateIndex = -1;
+  let deleteCandidateType = null; // 'item' or 'borrower'
+  let returnCandidateIndex = -1;
+
+  function save() {
+    localStorage.setItem("hjemmeinventar", JSON.stringify(items));
+    localStorage.setItem("borrowers", JSON.stringify(borrowers));
+  }
+
+  function load() {
+    const data = localStorage.getItem("hjemmeinventar");
+    if (data) items = JSON.parse(data).map(item => ({ ...item, history: item.history || [] }));
+    const b = localStorage.getItem("borrowers");
+    if (b) borrowers = JSON.parse(b);
+    updateBorrowerDatalist();
+    updateCategoryFilter();
+    render();
+  }
+
+  function addItem() {
+    const name = document.getElementById("itemName").value.trim();
+    let cat = document.getElementById("itemCat").value;
+    const customCat = document.getElementById("customCat").value.trim();
+    if (customCat) cat = customCat;
+    const location = document.getElementById("itemLocation").value.trim();
+    if (!name || !cat) return;
+
+    items.push({ name, cat, location, borrower: "", borrowerPhone: "", status: "Hjemme", loanDate: "", returnDate: "", dueDate: "", loanCount: 0, history: [] });
+    save();
+    updateCategoryFilter();
+    render();
+    // clear inputs
+    document.getElementById("itemName").value = '';
+    document.getElementById("itemCat").value = '';
+    document.getElementById("customCat").value = '';
+    document.getElementById("itemLocation").value = '';
+  }
+
+  function addBorrowerFromModal() {
+    const name = document.getElementById('newBorrowerName').value.trim();
+    const phone = document.getElementById('newBorrowerPhone').value.trim();
+    if (!name) return;
+    if (!borrowers.find(b => b.name.toLowerCase() === name.toLowerCase())) {
+      borrowers.push({ name, phone });
+      save();
+      updateBorrowerDatalist();
+      renderBorrowersList();
+    }
+    document.getElementById('newBorrowerName').value = '';
+    document.getElementById('newBorrowerPhone').value = '';
+  }
+
+  function renderBorrowersList() {
+    const list = document.getElementById('borrowersList');
+    list.innerHTML = '';
+    borrowers.forEach((b, i) => {
+      const li = document.createElement('li');
+      li.className = 'list-group-item d-flex justify-content-between align-items-center';
+      li.innerHTML = `<div><strong>${b.name}</strong> <span class="small-muted">${b.phone || ''}</span></div><div><button class="btn btn-sm btn-danger" onclick="confirmDeleteBorrower(${i})">Slett</button></div>`;
+      list.appendChild(li);
+    });
+  }
+
+  function confirmDeleteBorrower(i) {
+    deleteCandidateIndex = i;
+    deleteCandidateType = 'borrower';
+    const el = borrowers[i];
+    document.getElementById('confirmDeleteText').textContent = `Er du sikker på at du vil slette låntaker "${el.name}"? Dette fjerner personen fra forslag.`;
+    const modal = new bootstrap.Modal(document.getElementById('confirmDeleteModal'));
+    modal.show();
+    document.getElementById('confirmDeleteBtn').onclick = () => { deleteConfirmed(); modal.hide(); };
+  }
+
+  function confirmDelete(i) {
+    deleteCandidateIndex = i;
+    deleteCandidateType = 'item';
+    const el = items[i];
+    document.getElementById('confirmDeleteText').textContent = `Er du sikker på at du vil slette "${el.name}"? Dette kan ikke angres.`;
+    const modal = new bootstrap.Modal(document.getElementById('confirmDeleteModal'));
+    modal.show();
+    document.getElementById('confirmDeleteBtn').onclick = () => { deleteConfirmed(); modal.hide(); };
+  }
+
+  function deleteConfirmed() {
+    if (deleteCandidateType === 'item') {
+      items.splice(deleteCandidateIndex, 1);
+    } else if (deleteCandidateType === 'borrower') {
+      borrowers.splice(deleteCandidateIndex, 1);
+    }
+    deleteCandidateIndex = -1;
+    deleteCandidateType = null;
+    save();
+    updateCategoryFilter();
+    updateBorrowerDatalist();
+    render();
+  }
+
+  function applyLoan(i, borrowerStr, dueDateValue) {
+    const raw = borrowerStr.trim();
+    if (!raw && !items[i].borrower) {
+      // nothing to do
+      return;
+    }
+
+    let name = raw;
+    let phone = '';
+    if (raw.includes('—')) {
+      const parts = raw.split('—').map(s => s.trim());
+      name = parts[0];
+      phone = parts[1] || '';
+    } else if (raw.includes('-')) {
+      const parts = raw.split('-').map(s => s.trim());
+      name = parts[0];
+      phone = parts[1] || '';
+    }
+
+    const found = borrowers.find(b => b.name.toLowerCase() === name.toLowerCase());
+    if (found) phone = phone || found.phone;
+
+    if (!found && name) {
+      borrowers.push({ name, phone });
+      updateBorrowerDatalist();
+    }
+
+    const today = new Date();
+    const loanDate = today.toLocaleDateString();
+    const dueDate = dueDateValue || '';
+
+    if (!items[i].borrower) {
+      const loanEntry = { borrower: name, phone: phone, loanDate, dueDate, returnDate: '' };
+      items[i].history.push(loanEntry);
+      items[i].loanDate = loanDate;
+      items[i].dueDate = dueDate;
+      items[i].returnDate = '';
+      items[i].loanCount = (items[i].loanCount || 0) + 1;
+    } else {
+      items[i].history[items[i].history.length - 1].borrower = name;
+      items[i].history[items[i].history.length - 1].phone = phone;
+      items[i].history[items[i].history.length - 1].dueDate = dueDate;
+    }
+
+    items[i].borrower = name;
+    items[i].borrowerPhone = phone;
+    items[i].status = `Lånt ut til ${name}`;
+    items[i].dueDate = dueDate;
+
+    save();
+    render();
+  }
+
+  function confirmReturn(i) {
+    if (!items[i].borrower) return;
+    returnCandidateIndex = i;
+    document.getElementById('confirmReturnText').textContent = `Er du sikker på at "${items[i].name}" er returnert av ${items[i].borrower}?`;
+    const modal = new bootstrap.Modal(document.getElementById('confirmReturnModal'));
+    modal.show();
+    document.getElementById('confirmReturnBtn').onclick = () => { performReturn(); modal.hide(); };
+  }
+
+  function performReturn() {
+    const i = returnCandidateIndex;
+    if (i === -1 || !items[i]) return;
+    items[i].history[items[i].history.length - 1].returnDate = new Date().toLocaleDateString();
+    items[i].returnDate = items[i].history[items[i].history.length - 1].returnDate;
+    items[i].borrower = '';
+    items[i].borrowerPhone = '';
+    items[i].status = 'Hjemme';
+    items[i].dueDate = '';
+    returnCandidateIndex = -1;
+    save();
+    render();
+  }
+
+  function editItem(i) {
+    currentEditIndex = i;
+    document.getElementById("editItemName").value = items[i].name;
+    document.getElementById("editItemCat").value = items[i].cat;
+    document.getElementById("editCustomCat").value = "";
+    document.getElementById("editItemLocation").value = items[i].location || '';
+    new bootstrap.Modal(document.getElementById('editItemModal')).show();
+  }
+
+  function saveEditItem() {
+    if (currentEditIndex === -1) return;
+    items[currentEditIndex].name = document.getElementById("editItemName").value.trim();
+    let cat = document.getElementById("editItemCat").value;
+    const customCat = document.getElementById("editCustomCat").value.trim();
+    if (customCat) cat = customCat;
+    const location = document.getElementById('editItemLocation').value.trim();
+    if (cat) items[currentEditIndex].cat = cat;
+    items[currentEditIndex].location = location;
+    save();
+    updateCategoryFilter();
+    render();
+    currentEditIndex = -1;
+  }
+
+  function confirmDelete(i) {
+    // kept for compatibility - but prefer confirmDelete above
+    deleteCandidateIndex = i;
+    deleteCandidateType = 'item';
+    const el = items[i];
+    document.getElementById('confirmDeleteText').textContent = `Er du sikker på at du vil slette "${el.name}"? Dette kan ikke angres.`;
+    const modal = new bootstrap.Modal(document.getElementById('confirmDeleteModal'));
+    modal.show();
+    document.getElementById('confirmDeleteBtn').onclick = () => { deleteConfirmed(); modal.hide(); };
+  }
+
+  function showHistory(i) {
+    currentHistoryIndex = i;
+    const historyList = document.getElementById("historyList");
+    historyList.innerHTML = "";
+    items[i].history.forEach((entry, idx) => {
+      const li = document.createElement("li");
+      li.className = "list-group-item";
+      li.innerHTML = `
+        <strong>Lånt til:</strong> ${entry.borrower} ${entry.phone ? `<span class="phone-badge">${entry.phone}</span>` : ''} ${items[i].location ? `<span class="location-badge">(${items[i].location})</span>` : ''}<br>
+        <strong>Utlånt:</strong> ${entry.loanDate}<br>
+        <strong>Forventet tilbake:</strong> ${entry.dueDate || '-'}<br>
+        <strong>Returnert:</strong> ${entry.returnDate || '-'}
+      `;
+      historyList.appendChild(li);
+    });
+    new bootstrap.Modal(document.getElementById('historyModal')).show();
+  }
+
+  function updateCategoryFilter() {
+    const select = document.getElementById("categoryFilter");
+    const uniqueCats = [...new Set(items.map(item => item.cat))].sort();
+    select.innerHTML = '<option value="">Alle kategorier</option>';
+    uniqueCats.forEach(cat => {
+      const option = document.createElement("option");
+      option.value = cat;
+      option.textContent = cat;
+      select.appendChild(option);
+    });
+  }
+
+  function exportData() {
+    const dataStr = JSON.stringify({items, borrowers});
+    const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
+    const exportFileDefaultName = 'utlan_data.json';
+    const linkElement = document.createElement('a');
+    linkElement.setAttribute('href', dataUri);
+    linkElement.setAttribute('download', exportFileDefaultName);
+    linkElement.click();
+  }
+
+  function importData() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = e => {
+      const file = e.target.files[0];
+      const reader = new FileReader();
+      reader.readAsText(file, 'UTF-8');
+      reader.onload = readerEvent => {
+        try {
+          const content = JSON.parse(readerEvent.target.result);
+          if (content.items) items = content.items.map(item => ({ ...item, history: item.history || [] }));
+          if (content.borrowers) borrowers = content.borrowers;
+          save();
+          updateCategoryFilter();
+          updateBorrowerDatalist();
+          render();
+        } catch (err) {
+          alert('Ugyldig filformat');
+        }
+      }
+    }
+    input.click();
+  }
+
+  function updateBorrowerDatalist() {
+    const dl = document.getElementById('borrowerSuggestions');
+    dl.innerHTML = '';
+    borrowers.forEach(b => {
+      const opt = document.createElement('option');
+      opt.value = b.phone ? `${b.name} — ${b.phone}` : b.name;
+      dl.appendChild(opt);
+    });
+  }
+
+  function onBorrowerInput(idx) {
+    const input = document.querySelector(`#borrowerInput${idx}`) || document.querySelector(`#listBorrower${idx}`);
+    if (!input) return;
+    const val = input.value;
+    const plainName = val.split('—')[0].trim();
+    const found = borrowers.find(b => b.name.toLowerCase() === plainName.toLowerCase());
+    if (found) {
+      if (!val.includes('—')) {
+        input.value = `${found.name} — ${found.phone}`.trim();
+      }
+    }
+  }
+
+  function render() {
+    const search = document.getElementById("searchInput").value.toLowerCase();
+    const selectedCat = document.getElementById("categoryFilter").value;
+    const sortBy = document.getElementById("sortFilter").value;
+
+    let filteredItems = items.filter(item => {
+      const matchesSearch = item.name.toLowerCase().includes(search) || item.cat.toLowerCase().includes(search) || (item.location||'').toLowerCase().includes(search);
+      const matchesCat = !selectedCat || item.cat === selectedCat;
+      return matchesSearch && matchesCat;
+    });
+
+    // Prioritere utlånte først hvis valgt
+    if (sortBy === 'loanedFirst') {
+      filteredItems.sort((a,b) => {
+        const aLoaned = a.borrower ? 1 : 0;
+        const bLoaned = b.borrower ? 1 : 0;
+        if (aLoaned !== bLoaned) return bLoaned - aLoaned; // lånt først
+        return a.name.localeCompare(b.name);
+      });
+    } else if (sortBy === 'popular') {
+      filteredItems.sort((a, b) => (b.loanCount || 0) - (a.loanCount || 0));
+    } else if (sortBy === 'loanDate') {
+      filteredItems.sort((a, b) => new Date(b.loanDate || 0) - new Date(a.loanDate || 0));
+    } else {
+      filteredItems.sort((a,b) => a.name.localeCompare(b.name));
+    }
+
+    // Grid view
+    const gridContainer = document.getElementById("itemsGrid");
+    gridContainer.innerHTML = "";
+    filteredItems.forEach((item) => {
+      const col = document.createElement("div");
+      col.className = "col";
+      const today = new Date().toISOString().split('T')[0];
+      const isOverdue = item.dueDate && !item.returnDate && item.dueDate < today;
+      const idx = items.indexOf(item);
+      const borrowerInputId = `borrowerInput${idx}`;
+      const dueInputId = `due${idx}`;
+
+      col.innerHTML = `
+        <div class="card item-card ${isOverdue ? 'overdue' : ''}">
+          <div class="card-body">
+            <h5 class="card-title">${item.name} ${item.location ? `<span class=\"location-badge\">(${item.location})</span>` : ''}</h5>
+            <p class="card-text">Kategori: ${item.cat}</p>
+            <p class="card-text">Status: ${item.status}</p>
+            <p class="card-text">Utlånt: ${item.loanDate || '-'}</p>
+            <p class="card-text">Innlevert: ${item.returnDate || '-'}</p>
+            <p class="card-text">Forventet tilbake: ${item.dueDate || '-'}</p>
+            <p class="card-text">Lån totalt: ${item.loanCount || 0}</p>
+
+            <div class="mb-2">
+              <input list="borrowerSuggestions" id="${borrowerInputId}" class="form-control mb-1" placeholder="Navn på låntaker (Velg eller skriv)" value="${item.borrower ? (item.borrowerPhone ? item.borrower + ' — ' + item.borrowerPhone : item.borrower) : ''}" oninput="onBorrowerInput(${idx})">
+              <div class="d-flex">
+                <input type="date" id="${dueInputId}" class="form-control me-2" value="${item.dueDate || ''}">
+                <button class="btn btn-sm btn-success me-1" onclick="applyLoan(${idx}, document.getElementById('${borrowerInputId}').value, document.getElementById('${dueInputId}').value)">Oppdater lån</button>
+                <button class="btn btn-sm btn-secondary me-1" onclick="confirmReturn(${idx})">Returner</button>
+                <button class="btn btn-sm btn-info me-1" onclick="showHistory(${idx})">Historikk</button>
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-between">
+              <div>
+                <button class="btn btn-sm btn-warning" onclick="editItem(${idx})">Rediger</button>
+              </div>
+              <div>
+                <button class="btn btn-sm btn-danger" onclick="confirmDelete(${idx})">Slett</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      gridContainer.appendChild(col);
+    });
+
+    // List view
+    const listContainer = document.getElementById("itemsList");
+    listContainer.innerHTML = "";
+    filteredItems.forEach((item) => {
+      const idx = items.indexOf(item);
+      const today = new Date().toISOString().split('T')[0];
+      const isOverdue = item.dueDate && !item.returnDate && item.dueDate < today;
+      const listItem = document.createElement("div");
+      listItem.className = `list-group-item ${isOverdue ? 'overdue' : ''}`;
+      listItem.innerHTML = `
+        <h5>${item.name} ${item.location ? `<span class=\"location-badge\">(${item.location})</span>` : ''} (${item.cat})</h5>
+        <p>Status: ${item.status} | Lån: ${item.loanCount || 0}</p>
+        <div class="d-flex">
+          <input list="borrowerSuggestions" id="listBorrower${idx}" class="form-control me-2" style="width: 250px;" placeholder="Låntaker" value="${item.borrower ? (item.borrowerPhone ? item.borrower + ' — ' + item.borrowerPhone : item.borrower) : ''}" oninput="onBorrowerInput(${idx})">
+          <input type="date" id="dueList${idx}" class="form-control me-2" style="width: 170px;" value="${item.dueDate || ''}">
+          <button class="btn btn-sm btn-success me-1" onclick="applyLoan(${idx}, document.getElementById('listBorrower${idx}').value, document.getElementById('dueList${idx}').value)">Oppdater</button>
+          <button class="btn btn-sm btn-secondary me-1" onclick="confirmReturn(${idx})">Returner</button>
+          <button class="btn btn-sm btn-info me-1" onclick="showHistory(${idx})">Historikk</button>
+          <button class="btn btn-sm btn-warning me-1" onclick="editItem(${idx})">Rediger</button>
+          <button class="btn btn-sm btn-danger" onclick="confirmDelete(${idx})">Slett</button>
+        </div>
+      `;
+      listContainer.appendChild(listItem);
+    });
+
+    // Popular view
+    const popularContainer = document.getElementById("popularList");
+    popularContainer.innerHTML = "";
+    const popularItems = [...items].sort((a, b) => (b.loanCount || 0) - (a.loanCount || 0));
+    popularItems.forEach(item => {
+      const listItem = document.createElement("div");
+      listItem.className = "list-group-item";
+      listItem.innerHTML = `
+        <h5>${item.name} (${item.cat})</h5>
+        <p>Lån totalt: ${item.loanCount || 0} | Status: ${item.status}</p>
+      `;
+      popularContainer.appendChild(listItem);
+    });
+
+    // update borrowers list UI in modal
+    renderBorrowersList();
+  }
+
+  // initial load
+  load();
+</script>
+</body>
+</html>
